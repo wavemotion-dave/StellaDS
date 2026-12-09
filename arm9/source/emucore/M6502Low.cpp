@@ -113,7 +113,7 @@ inline uInt8 peek(uInt16 address)
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-uInt8 peek_PC(uInt32 address)
+ITCM_CODE uInt8 peek_PC(uInt32 address)
 {
   gSystemCycles++;
 
@@ -136,7 +136,7 @@ inline __attribute__((always_inline)) uInt8 peek_PC_inline(uInt32 address)
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-inline void poke(uInt16 address, uInt8 value)
+ITCM_CODE void poke(uInt16 address, uInt8 value)
 {
   gSystemCycles++;
 

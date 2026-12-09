@@ -112,14 +112,14 @@ inline void Thumbulator::do_cflag_nocar(uInt32 a, uInt32 b)
 inline uInt32 Thumbulator::do_sub_vflag(uInt32 a, uInt32 b, uInt32 res)
 {
   // Overflow if: (sign of a != sign of b) AND (sign of a != sign of res)
-  return ((a ^ b) & (a ^ res)) & 0x80000000;
+  return ((a ^ b) & (a ^ res));
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 inline uInt32 Thumbulator::do_add_vflag(uInt32 a, uInt32 b, uInt32 res)
 {
   // Overflow if: (sign of a == sign of b) AND (sign of a != sign of res)
-  return (~(a ^ b) & (a ^ res)) & 0x80000000;
+  return (~(a ^ b) & (a ^ res));
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -495,7 +495,6 @@ Thumbulator::Op Thumbulator::decodeInstructionWord(uint16_t inst)
 
 #define FIX_THUMB_PTRS  {uint32_t offset = (reg_sys[15]-2); thumb_ptr = (uInt16*)&cart_buffer[offset]; thumb_decode_ptr = &cart_buffer[MEM_256KB + (offset >> 1)];}
 
-
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 ITCM_CODE void Thumbulator::execute ( void )
 {
@@ -603,7 +602,7 @@ ITCM_CODE void Thumbulator::execute ( void )
 
           //b vs v set
           case Op::b1_600:                       //B(1) conditional branch
-                if (vFlag)
+                if ((int32_t)vFlag < 0)
                 {
                     rb=(int8_t)(inst&0xFF);
                     thumb_ptr += rb+1;
@@ -613,7 +612,7 @@ ITCM_CODE void Thumbulator::execute ( void )
 
           //b vc v clear
           case Op::b1_700:                       //B(1) conditional branch
-                if (!vFlag)
+                if ((int32_t)vFlag >= 0)
                 {
                     rb=(int8_t)(inst&0xFF);
                     thumb_ptr += rb+1;
@@ -1278,7 +1277,7 @@ ITCM_CODE void Thumbulator::execute ( void )
                 ZNflags=read_register(rd);
                 ra=read_register(ra);
                 ra&=0xFF;
-                if(!ra)
+                if(ra)
                 {
                   ra&=0x1F;
                   if(ra==0)
@@ -1307,7 +1306,7 @@ ITCM_CODE void Thumbulator::execute ( void )
                 ZNflags = ra + rb;
                 write_register(rd, ZNflags);
                 do_cflag_nocar(ra, rb);
-                vFlag = do_add_vflag(ra, rb, 0);
+                vFlag = do_add_vflag(ra, rb, ZNflags);
                 break;
 
           case Op::cmp1_r0:
@@ -1455,15 +1454,14 @@ ITCM_CODE void Thumbulator::execute ( void )
               break;
 
           case Op::add3:
-                rd=(inst>>0)&0x7;
-                rn=(inst>>3)&0x7;
-                rm=(inst>>6)&0x7;
-                reg_sys[rd] = reg_sys[rn] + reg_sys[rm];
-                do_znflags(reg_sys[rd]);
-                do_cflag_nocar(reg_sys[rn],reg_sys[rm]);
-                vFlag = do_add_vflag(reg_sys[rn],reg_sys[rm],reg_sys[rd]);
+                ra = reg_sys[(inst>>3)&7];
+                rb = reg_sys[(inst>>6)&7];
+                ZNflags = ra + rb;
+                reg_sys[inst&7] = ZNflags;
+                do_cflag_nocar(ra, rb);
+                vFlag = do_add_vflag(ra, rb, ZNflags);
               break;
-
+              
           case Op::mov1:
                 ZNflags=(inst>>0)&0xFF;
                 write_register((inst>>8)&0x07,ZNflags);
@@ -1475,13 +1473,12 @@ ITCM_CODE void Thumbulator::execute ( void )
               break;
 
           case Op::sub3:
-                rd=(inst>>0)&0x7;
-                rn=(inst>>3)&0x7;
-                rm=(inst>>6)&0x7;
-                reg_sys[rd]=reg_sys[rn]-reg_sys[rm];
-                do_znflags(reg_sys[rd]);
-                do_cflag_carry(reg_sys[rn],~reg_sys[rm]);
-                vFlag = do_sub_vflag(reg_sys[rn],reg_sys[rm],reg_sys[rd]);
+                ra = reg_sys[(inst>>3)&7];
+                rb = reg_sys[(inst>>6)&7];
+                ZNflags = ra - rb;
+                reg_sys[inst&7] = ZNflags;
+                do_cflag_carry(ra, ~rb);
+                vFlag = do_sub_vflag(ra, rb, ZNflags);
               break;
 
           case Op::asr1:
@@ -1743,6 +1740,8 @@ ITCM_CODE void Thumbulator::execute ( void )
           case Op::invalid:
               return;
               break;
+              
+          default: __builtin_unreachable();
       }
   }
 }

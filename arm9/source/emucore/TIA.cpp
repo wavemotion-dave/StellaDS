@@ -395,7 +395,7 @@ void TIA::reset()
       ourPokeDelayTable[NUSIZ0] = 8;
       ourPokeDelayTable[NUSIZ1] = 8;
   }
-  
+
   // Due to the hack to make MELTDOWN playable, we need to recompute this table on TIA reset...
   computePlayerMaskTable();
 
@@ -560,7 +560,7 @@ ITCM_CODE void TIA::update()
   myDSFramePointer = BG_GFX;
 
   bWaveDirectSound = (myCartInfo.soundQuality == SOUND_WAVE);
-  
+
   // -------------------------------------------------------------------------
   // Many of the CDFJ and later games do not need the TIA collision detection.
   // -------------------------------------------------------------------------
@@ -572,7 +572,7 @@ ITCM_CODE void TIA::update()
   {
       bNoCollisionDetection = (myCartInfo.thumbOptimize) ? 1:0;
   }
-  
+
   // -------------------------------------------------------------------------------
   // If the cart requires frame skipping (mostly for Elevator Agent and Draconian)
   // then we set the skip flag for some frames depending on how much speed we need.
@@ -889,7 +889,7 @@ void TIA::computePlayerMaskTable()
         }
         else if(mode == 0x04)
         {
-          if (myCartInfo.special == SPEC_MELTDOWN) // Hack for Meltdown to compensate for NUSIZ hit during Player Draw - the effect will show 2 player sprites at double-size 
+          if (myCartInfo.special == SPEC_MELTDOWN) // Hack for Meltdown to compensate for NUSIZ hit during Player Draw - the effect will show 2 player sprites at double-size
           {
               if((enable == 0) && (x >= 0) && (x <= 32))
                 ourPlayerMaskTable[0][enable][mode][x % 160] = 0x80 >> x / 2;
@@ -906,7 +906,7 @@ void TIA::computePlayerMaskTable()
         }
         else if(mode == 0x05)
         {
-          if (myCartInfo.special == SPEC_MELTDOWN) // Hack for Meltdown to compensate for NUSIZ hit during Player Draw - the effect will show 2 player sprites at double-size 
+          if (myCartInfo.special == SPEC_MELTDOWN) // Hack for Meltdown to compensate for NUSIZ hit during Player Draw - the effect will show 2 player sprites at double-size
           {
               if((enable == 0) && (x >= 0) && (x <= 16))
                 ourPlayerMaskTable[0][enable][mode][x % 160] = 0x80 >> x / 2;
@@ -1189,31 +1189,58 @@ void TIA::computePlayfieldMaskTable()
                   last_enabled = enabled;  \
               }
 
+
+// --------------------------------------------------------------------
+// ARM9 optimized as much as possible to keep the TIA fills quick...
+// --------------------------------------------------------------------
 static inline void fastFillByte(uInt8* dst, uInt8 value, Int32 count)
 {
-    if (count <= 0) return;
+    const u32 pattern = (u32)value * 0x01010101u;
 
-    const uInt32 pattern = (uInt32(value) << 24) |
-                           (uInt32(value) << 16) |
-                           (uInt32(value) << 8) |
-                            uInt32(value);
-
-    while (((uInt32)dst & 3) && count)
+    // Align destination
+    while (((u32)dst & 3) && count)
     {
         *dst++ = value;
         --count;
     }
 
-    while (count >= 4)
+    u32 words = (u32)count >> 2;
+
+    // Some tuned assembly to do this quickly...
+    if (words >= 4)
     {
-        *((uInt32*)dst) = pattern;
-        dst += 4;
-        count -= 4;
+        u32 blocks = words >> 2;
+
+        asm volatile(
+            "mov    r3, %[pattern]       \n"
+            "mov    r12, %[pattern]      \n"
+            "1:                         \n"
+            "stmia  %[dst]!, {r3,r12}   \n"
+            "stmia  %[dst]!, {r3,r12}   \n"
+            "subs   %[blocks], %[blocks], #1 \n"
+            "bne    1b                  \n"
+            : [dst] "+r" (dst),
+              [blocks] "+r" (blocks)
+            : [pattern] "r" (pattern)
+            : "r3", "r12", "cc", "memory"
+        );
+
+        words &= 3;
     }
 
-    while (count--)
+    // Remaining words
+    while (words--)
     {
-        *dst++ = value;
+        *((u32*)dst) = pattern;
+        dst += 4;
+    }
+
+    // Remaining bytes (1-3)
+    switch (count & 3)
+    {
+        case 3: *dst++ = value;
+        case 2: *dst++ = value;
+        case 1: *dst   = value;
     }
 }
 
@@ -1230,7 +1257,7 @@ void TIA::handleObjectsAndCollisions(Int32 clocksToUpdate, Int32 hpos)
     uInt8 last_color=0;
     uInt8 last_enabled=255;
     uInt8* ending = myFramePointer + clocksToUpdate;  // Calculate the ending frame pointer value
-    
+
     uint8* mfp = myFramePointer;
 
     switch (myEnabledObjects)
@@ -1255,7 +1282,7 @@ void TIA::handleObjectsNoCollisions(Int32 clocksToUpdate, Int32 hpos)
 {
     uInt8* ending = myFramePointer + clocksToUpdate;  // Calculate the ending frame pointer value
     uint8* mfp = myFramePointer;
-    
+
     #define COLLISIONS_OFF
 
     switch (myEnabledObjects)
@@ -1503,7 +1530,7 @@ ITCM_CODE void TIA::updateFrame(Int32 clock)
       if (myCartInfo.frame_mode != MODE_NO)
       {
           uInt32 *fp_blend = (uInt32 *)myDSFramePointer; // Since we're doing a manual blend anyway, may as well copy directly to the DS screen
-          
+
           switch (myCartInfo.frame_mode)
           {
               case MODE_BACKG:
@@ -1831,7 +1858,7 @@ uInt8 poke_needs_update_display[] __attribute__((section(".dtcm"))) =
 {
     1,1,0,1,1,1,1,1,   1,1,1,1,1,1,1,1,
     1,1,1,1,1,0,0,0,   0,0,0,1,1,1,1,1,
-    
+
     1,1,1,1,1,1,1,1,   1,1,1,1,1,1,1,1,
     1,1,1,1,1,1,1,1,   1,1,1,1,1,1,1,1
 };
@@ -1864,17 +1891,17 @@ void __attribute__ ((noinline))  ResetBallEarlyHack(Int32 clock, uInt8 hpos)
           else  myPOSBL = 7; // Mission Survive (04/11/08)
     }
   }
-  // This is a special hack for Escape from the Mindmaster 
+  // This is a special hack for Escape from the Mindmaster
   else if(((clock - myLastHMOVEClock) == (15 * 3)) && (hpos == 60))
   {
     myPOSBL = 10;
   }
-  // This is a special hack for Decathlon 
+  // This is a special hack for Decathlon
   else if(((clock - myLastHMOVEClock) == (3 * 3)) && (hpos == 18))
   {
     myPOSBL = 3;
   }
-  // This is a special hack for Robot Tank 
+  // This is a special hack for Robot Tank
   else if(((clock - myLastHMOVEClock) == (7 * 3)) && (hpos == 30))
   {
     myPOSBL = 6;
@@ -1884,12 +1911,12 @@ void __attribute__ ((noinline))  ResetBallEarlyHack(Int32 clock, uInt8 hpos)
   {
     myPOSBL = 5;
   }
-  // This is a special hack for Swoops! 
+  // This is a special hack for Swoops!
   else if(((clock - myLastHMOVEClock) == (9 * 3)) && (hpos == 36))
   {
     myPOSBL = 7;
   }
-  // This is a special hack for Solaris 
+  // This is a special hack for Solaris
   else if(((clock - myLastHMOVEClock) == (12 * 3)) && (hpos == 45))
   {
     myPOSBL = 8;
@@ -1903,7 +1930,7 @@ void __attribute__ ((noinline))  ResetBallEarlyHack(Int32 clock, uInt8 hpos)
   else if(((clock - myLastHMOVEClock) == (20 * 3)) && (hpos == 69))
   {
       myPOSBL = 8;
-  }          
+  }
 #ifdef TIA_HMOVE_DEBUG
   else if ((clock - myLastHMOVEClock) <= (23 * 3))
   {
@@ -1911,7 +1938,7 @@ void __attribute__ ((noinline))  ResetBallEarlyHack(Int32 clock, uInt8 hpos)
       debug[1] = (clock - myLastHMOVEClock)/3;
       debug[21] = hpos;
   }
-#endif      
+#endif
 }
 
 // Hack to GI Joe for early hits of Missile Position during HMOVE... this helps to fix the massive graphical glitches though it's not perfect
@@ -1928,7 +1955,7 @@ void HackGIJoe(Int32 clock)
 }
 
 #ifndef TIA_HMOVE_DEBUG
-ITCM_CODE 
+ITCM_CODE
 #endif
 void TIA::poke(uInt16 addr, uInt8 value)
 {
@@ -2167,7 +2194,7 @@ void TIA::poke(uInt16 addr, uInt8 value)
           debug[2] = (clock - myLastHMOVEClock)/3;
           debug[22] = hpos;
       }
-#endif      
+#endif
 
       // Find out under what condition the player is being reset
       Int8 when = ourPlayerPositionResetWhenTable[myNUSIZ0 & 7][myPOSP0][newx];
@@ -2222,7 +2249,7 @@ void TIA::poke(uInt16 addr, uInt8 value)
           {
               newx = 11;
           }
-#ifdef TIA_HMOVE_DEBUG      
+#ifdef TIA_HMOVE_DEBUG
           else if ((clock - myLastHMOVEClock) <= (23 * 3))
           {
               debug[0]++;
@@ -2231,7 +2258,7 @@ void TIA::poke(uInt16 addr, uInt8 value)
           }
 #endif
       }
-#ifdef TIA_HMOVE_DEBUG      
+#ifdef TIA_HMOVE_DEBUG
       else if ((clock - myLastHMOVEClock) <= (23 * 3))
       {
           debug[0]++;
@@ -2280,7 +2307,7 @@ void TIA::poke(uInt16 addr, uInt8 value)
     {
       uInt8 hpos = (delta_clock) % 228;
       myPOSM0 = hpos < HBLANK ? 2 : (((hpos - HBLANK) + 4) % 160);
-      
+
       // This is a special hack for Pole Position
       if(((clock - myLastHMOVEClock) == (12 * 3)) && (hpos == 45))
       {
@@ -2291,12 +2318,12 @@ void TIA::poke(uInt16 addr, uInt8 value)
       {
           myPOSM0 = 8;
       }
-      // This is a special hack for Solaris 
+      // This is a special hack for Solaris
       else if(((clock - myLastHMOVEClock) == (9 * 3)) && (hpos == 36))
       {
           myPOSM0 = 8;
       }
-#ifdef TIA_HMOVE_DEBUG      
+#ifdef TIA_HMOVE_DEBUG
       else if ((clock - myLastHMOVEClock) <= (23 * 3))
       {
           debug[0]++;
@@ -2318,7 +2345,7 @@ void TIA::poke(uInt16 addr, uInt8 value)
       {
           myPOSM1 = 9;
       }
-      // This is a special hack for Pitfall II 
+      // This is a special hack for Pitfall II
       else if(((clock - myLastHMOVEClock) == (3 * 3)) && (hpos == 18))
       {
           myPOSM1 = 3;
@@ -2365,7 +2392,7 @@ void TIA::poke(uInt16 addr, uInt8 value)
       {
           ResetBallEarlyHack(clock, hpos);
       }
-      
+
       myCurrentBLMask = &ourBallMaskTable[myPOSBL & 0x03][(myCTRLPF & 0x30) >> 4][160 - (myPOSBL & 0xFC)];
       break;
     }
