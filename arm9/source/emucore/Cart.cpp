@@ -2814,6 +2814,16 @@ uInt8 Cartridge::autodetectType(const uInt8* image, uInt32 size)
               myCartInfo.xButton = BUTTON_SHIFT_UP;
           }
           else
+          if (strstr(my_filename, "cosmic") != 0)
+          {
+              myCartInfo.hBlankZero = 0;
+              myCartInfo.vblankZero = 0;
+              myCartInfo.displayStartScanline = 32;
+              myCartInfo.displayNumScalines = 211;
+              myCartInfo.yOffset = 15;
+              myCartInfo.xButton = BUTTON_SHIFT_UP;
+          }
+          else
           if (strstr(my_filename, "zaxxon") != 0)
           {
               myCartInfo.hBlankZero = 0;

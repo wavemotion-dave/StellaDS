@@ -439,16 +439,32 @@ ITCM_CODE uInt8 CartridgeCDF::peekMusic(void)
 uInt8 CartridgeCDF::peek(uInt16 address)  
 {
    address &= 0xFFF;
-   switch (address)
+   
+   if (isCDFJPlus) // CDFJ+ hotspots shifted down by 1
    {
-        case 0x0FF4:  myDPCptr = &myARM6502[isCDFJPlus ? 0x0000:0x6000]; f8_bankbit = 0x0FFF; break;
-        case 0x0FF5:  myDPCptr = &myARM6502[isCDFJPlus ? 0x1000:0x0000]; f8_bankbit = 0x1FFF;break;
-        case 0x0FF6:  myDPCptr = &myARM6502[isCDFJPlus ? 0x2000:0x1000]; break;
-        case 0x0FF7:  myDPCptr = &myARM6502[isCDFJPlus ? 0x3000:0x2000]; break;
-        case 0x0FF8:  myDPCptr = &myARM6502[isCDFJPlus ? 0x4000:0x3000]; break;
-        case 0x0FF9:  myDPCptr = &myARM6502[isCDFJPlus ? 0x5000:0x4000]; break;
-        case 0x0FFA:  myDPCptr = &myARM6502[isCDFJPlus ? 0x6000:0x5000]; break;
-        case 0x0FFB:  myDPCptr = &myARM6502[isCDFJPlus ? 0x0000:0x6000]; break;
+       switch (address)
+       {
+            case 0x0FF4:  myDPCptr = &myARM6502[0x0000]; f8_bankbit = 0x0FFF; break;
+            case 0x0FF5:  myDPCptr = &myARM6502[0x1000]; f8_bankbit = 0x1FFF;break;
+            case 0x0FF6:  myDPCptr = &myARM6502[0x2000]; break;
+            case 0x0FF7:  myDPCptr = &myARM6502[0x3000]; break;
+            case 0x0FF8:  myDPCptr = &myARM6502[0x4000]; break;
+            case 0x0FF9:  myDPCptr = &myARM6502[0x5000]; break;
+            case 0x0FFA:  myDPCptr = &myARM6502[0x6000]; break;
+        }
+    }
+    else // Normal CDFJ hotspots
+    {
+       switch (address)
+       {
+            case 0x0FF5:  myDPCptr = &myARM6502[0x0000]; break;
+            case 0x0FF6:  myDPCptr = &myARM6502[0x1000]; break;
+            case 0x0FF7:  myDPCptr = &myARM6502[0x2000]; break;
+            case 0x0FF8:  myDPCptr = &myARM6502[0x3000]; break;
+            case 0x0FF9:  myDPCptr = &myARM6502[0x4000]; break;
+            case 0x0FFA:  myDPCptr = &myARM6502[0x5000]; break;
+            case 0x0FFB:  myDPCptr = &myARM6502[0x6000]; break;
+        }
     }
     return myDPCptr[address];
 }
@@ -502,18 +518,13 @@ ITCM_CODE void CartridgeCDF::poke(uInt16 address, uInt8 value)
     case 0xFF3:   // CALLFN
       callFunction(value);
       break;
-          
-    // Check for bankswitch write...
-    case 0xFF4:  myDPCptr = &myARM6502[isCDFJPlus ? 0x0000:0x6000]; f8_bankbit = 0x0FFF; break;
-    case 0xFF5:  myDPCptr = &myARM6502[isCDFJPlus ? 0x1000:0x0000]; f8_bankbit = 0x1FFF; break;
-    case 0xFF6:  myDPCptr = &myARM6502[isCDFJPlus ? 0x2000:0x1000]; break;
-    case 0xFF7:  myDPCptr = &myARM6502[isCDFJPlus ? 0x3000:0x2000]; break;
-    case 0xFF8:  myDPCptr = &myARM6502[isCDFJPlus ? 0x4000:0x3000]; break;
-    case 0xFF9:  myDPCptr = &myARM6502[isCDFJPlus ? 0x5000:0x4000]; break;
-    case 0xFFA:  myDPCptr = &myARM6502[isCDFJPlus ? 0x6000:0x5000]; break;
-    case 0xFFB:  myDPCptr = &myARM6502[isCDFJPlus ? 0x0000:0x6000]; break;
-
+      
     default:
+      // Check for bankswitch write...
+      if (address >= 0x0FF4)
+      {
+        (void)peek(address);
+      }
       break;
   }
     

@@ -1397,19 +1397,25 @@ ITCM_CODE void TIA::updateFrame(Int32 clock)
             Int32 hpos = clocksFromStartOfScanLine - HBLANK;
             if (bNoCollisionDetection)  // If we are Optimizing the ARM Thumb with NO collisions...
             {
+                const uInt32 myPF_local = myPF;
+
                 if ((myEnabledObjects|myPlayfieldPriorityAndScore) == myPFBit) // Playfield bit set... without priority/score (common in CDF/J/+ games)
                 {
+                       const uInt32 bgColor = myColor[MYCOLUBK];
+                       const uInt32 pfColor = myColor[MYCOLUPF];
                        uInt8* ending = myFramePointer + clocksToUpdate;  // Calculate the ending frame pointer value
                        uInt32* mask = &myCurrentPFMask[hpos];
                        // Since a 32-bit access to main memory is always split as 16-bits, we can just align to 16 bits
                        if ((uInt32)myFramePointer & 1)
                        {
-                           *myFramePointer++ = myColor[(myPF & *mask++) ? MYCOLUPF:MYCOLUBK];
+                           *myFramePointer++ = myColor[(myPF_local & *mask++) ? MYCOLUPF:MYCOLUBK];
                        }
+
                        // Now, update a uInt32 at a time
                        for(; myFramePointer < ending; myFramePointer += 4, mask += 4)
                        {
-                         *((uInt32*)myFramePointer) = myColor[(myPF & *mask) ? MYCOLUPF:MYCOLUBK];
+                            const uInt32 color = (myPF_local & *mask) ? pfColor : bgColor;
+                            *((uInt32*)myFramePointer) = color;
                        }
                        myFramePointer = ending;
                 }
