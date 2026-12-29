@@ -9,7 +9,7 @@ class AtariVox : public SaveKey
 {
   public:
     enum Gain { Gain2x, Gain3x, Gain4x, GainHalf, Gain1x, Gain1Half, GainCount };
-    enum SampleRate { Rate22050, Rate44100, Rate48000, Rate16000, Rate11025, RateCount };
+    enum SampleRate { Rate22050, Rate11025, RateCount };
     AtariVox(Jack jack, const Event& event, uInt32 cpuRate, uInt32 sampleRate,
              Gain gain = Gain2x, SampleRate rate = Rate22050,
              sjfp_cache_progress progress = NULL, const uInt8* image = NULL, uInt32 size = 0,

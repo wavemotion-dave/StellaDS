@@ -298,9 +298,11 @@ Thanks and Credits :
 
 Version History:
 -----------------------
-8.6\* : XX-Dec-2026(\*) by wavemotion-dave
+8.6 : 29-Dec-2026 by wavemotion-dave
   * AtariVox real-time speech synthesis for compatible games, with performance-enhancing speech caching for certain titles.
   * Fixed Save/Restore state file path bug when launching .a26 roms from TwilightMenu++
+  * Tweaks for latest Champ Games demo: Cosmic Dungeon.
+  * Tweaks to TIA for slight optimization to common CDFJ game rendering.
     
 8.5 : 10-Dec-2026 by wavemotion-dave
   * Improved Meltdown graphics rendering so the two right-most columns are more round.

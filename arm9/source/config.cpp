@@ -196,12 +196,6 @@ struct options_t
     const uInt8 *option_order;
 };
 
-static const uInt8 AtariVoxRateOrder[] =
-{
-    AtariVox::Rate11025, AtariVox::Rate16000, AtariVox::Rate22050,
-    AtariVox::Rate44100, AtariVox::Rate48000
-};
-
 static void cycleOption(const options_t& option, bool forward)
 {
     uInt8 index = *option.option_val;
@@ -219,7 +213,7 @@ const struct options_t Game_Option_Table[2][20] =
 {
     {
         {"CONTROLLER",  0, {"LEFTJOY+SAVEKEY", "RIGHT JOYSTICK", "LEFT PADDLE 0", "LEFT PADDLE 1", "RIGHT PADDLE 2", "RIGHT PADDLE 3", "DRIVING", "LEFT KEYBOARD", "BOTH KEYBOARDS", 
-                            "BOOSTER", "GENESIS+SAVEKEY", "QUAD+SAVE", "LOST ARK", "STAR RAIDERS", "STARGATE", "SOLARIS", "MC ARCADE", "BUMP BASH", "TWIN STICK", "LEFTJOY+ATARIVOX"},     &myCartInfo.controllerType,      20},
+                            "BOOSTER", "GENESIS+SAVEKEY", "QUAD+SAVE", "LOST ARK", "STAR RAIDERS", "STARGATE", "SOLARIS", "MC ARCADE", "BUMP BASH", "TWIN STICK", "LEFTJOY+ATARIVOX"},    &myCartInfo.controllerType,      20},
         {"BANKSWITCH",  0, {"2K","4K","F4","F4SC","F6","F6SC","F8","F8SC","AR","DPC","DPC+","3E","3F","E0","E7","FASC","FE","CDFJ/CDFJ+","F0/MB","CV","UA","WD","EF","EFSC","BF",
                             "BFSC","DF","DFSC","SB","FA2","TVBOY", "UASW", "0840", "X07", "CTY", "3E+", "WF8", "JANE", "03E0", "0FA0"},                                                   &myCartInfo.banking,             40},
         {"FRAME BLEND", 0, {"NORMAL", "FLICKER FREE", "FF BACKGROUND", "FF BLACK ONLY"},                                                                                                  &myCartInfo.frame_mode,          4},
@@ -247,7 +241,7 @@ const struct options_t Game_Option_Table[2][20] =
         {"BUS MODE",   0, {"OPTIMIZED", "ACCURATE"},                                                                                                                                      &myCartInfo.bus_driver,          2},
         {"6532 RAM",   0, {"RANDOM", "CLEAR (ZEROS)"},                                                                                                                                    &myCartInfo.clearRAM,            2},
         {"AVOX GAIN",  0, {"2X (DEFAULT)", "3X", "4X", "0.5X", "1X", "1.5X"},                                                                                                             &myCartInfo.atariVoxGain,        AtariVox::GainCount},
-        {"AVOX SR",    0, {"22.05 KHZ", "44.1 KHZ", "48 KHZ", "16 KHZ", "11.025 KHZ"},                                                                                                     &myCartInfo.atariVoxRate,        AtariVox::RateCount, AtariVoxRateOrder},
+        {"AVOX RATE",  0, {"22.05 KHZ", "11.025 KHZ"},                                                                                                                                    &myCartInfo.atariVoxRate,        AtariVox::RateCount},
         
         {"GLOB PALET", 0, {"DS OPTIMIZED", "STELLA", "Z26"},                                                                                                                              &myGlobalCartInfo.palette,       3},
         {"GLOB SOUND", 0, {"OFF (MUTE)", "10 kHZ", "15 kHZ", "20 kHZ", "30 kHZ", "WAVE DIRECT"},                                                                                          &myGlobalCartInfo.sound,         6},

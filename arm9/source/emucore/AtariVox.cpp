@@ -65,7 +65,7 @@ static int64_t averageSample(int64_t sum, unsigned count)
 
 static uInt32 synthesisRate(AtariVox::SampleRate rate)
 {
-  static const uInt32 rates[AtariVox::RateCount] = {22050, 44100, 48000, 16000, 11025};
+  static const uInt32 rates[AtariVox::RateCount] = {22050, 11025};
   assert(static_cast<unsigned>(rate) < AtariVox::RateCount);
   return rates[rate];
 }

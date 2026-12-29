@@ -2419,7 +2419,7 @@ void SetOtherDatabaseFieldDefaults(void)
   myCartInfo.xStretch = 0;
   myCartInfo.spare5_0 = 0;
   myCartInfo.atariVoxGain = 0;
-  myCartInfo.atariVoxRate = 0;
+  myCartInfo.atariVoxRate = 0;  // 22.05 KHz default rate
   myCartInfo.spare8_0 = 0;
   myCartInfo.spare1_1 = 1;
   myCartInfo.spare2_1 = 1;
