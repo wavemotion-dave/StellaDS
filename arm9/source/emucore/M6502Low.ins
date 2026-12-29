@@ -1842,7 +1842,6 @@ case 0xa9:
      gSystemCycles += 4;
      PC += 3; next6502Inst++;
      poke_small(*next6502Inst, A);
-     break; // Actung! This is dangerous... we are not setting Z nor N here for CDFJ+ with fast Data Fetchers to save some cycles
   } 
   else 
 #endif  
@@ -3914,7 +3913,7 @@ case 0x62:
   gSystemCycles += 4;
   PC += 3;
   poke_small(next6502Inst[2], A);
-  // Actung! This is dangerous... we are not setting Z nor N here for CDFJ+ with fast Data Fetchers to save some cycles
+  notZ = N = A;
 }
 break;
 #endif

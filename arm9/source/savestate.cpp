@@ -23,6 +23,7 @@
 #include "bgTop.h"
 #include "Console.hxx"
 #include "SaveKey.hxx"
+#include "AtariVox.hxx"
 #include "TIASound.hxx"
 #include "Event.hxx"
 #include "StellaEvent.hxx"
@@ -39,6 +40,7 @@
 #include "instructions.h"
 #include "screenshot.h"
 #include "savestate.h"
+#include "SaveStatePath.hxx"
 #include "M6532.hxx"
 #include "M6502.hxx"
 #include "TIA.hxx"
@@ -77,24 +79,36 @@ char spare_bytes[116];
 
 uInt16 myExecutionStatus = 0x0000; // Not used but kept for save-state compatibility
 
-void MakeSaveName(void)
-{
-    DIR* dir = opendir("sav");    // See if directory exists
-    if (dir) closedir(dir);       // Directory exists. All good.
-    else mkdir("sav", 0777);      // Doesn't exist - make it...
+static char saveStatePath[MAX_FILE_NAME_LEN + 9];
 
-    strcpy(szName2, (char *)"sav/");
-    strcat(szName2, my_filename);
-    szName2[strlen(szName2)-3] = 's';
-    szName2[strlen(szName2)-2] = 'a';
-    szName2[strlen(szName2)-1] = 'v';
+static void showSaveStateError(const char* message)
+{
+    dsPrintValue(7,0,0, (char*)message);
+    for (int i = 0; i < 12; ++i) { WAITVBL; }
+    dsPrintValue(7,0,0, (char*)"                         ");
+}
+
+static bool MakeSaveName(bool createDirectory)
+{
+    if (prepareSaveStatePath(my_filename, saveStatePath, sizeof(saveStatePath), createDirectory))
+        return true;
+    fprintf(stderr, "Save state path for %s: %s\n", my_filename, strerror(errno));
+    showSaveStateError("SAVE PATH ERROR");
+    return false;
 }
 
 uInt16 save_version = 0;
 void SaveState(void)
 {
+    if (!MakeSaveName(true)) return;
+    FILE* fp = fopen(saveStatePath, "wb");
+    if (!fp)
+    {
+        fprintf(stderr, "Save state open %s: %s\n", saveStatePath, strerror(errno));
+        showSaveStateError("SAVE OPEN ERROR");
+        return;
+    }
     dsPrintValue(13,0,0, (char*)"SAVING");
-    MakeSaveName();
 
     // Default everything to RAW and no offset...
     memset(myPageOffsets, 0x00, sizeof(myPageOffsets));
@@ -163,7 +177,6 @@ void SaveState(void)
         }
     }
 
-    FILE * fp = fopen(szName2, "wb");
     savedTimerData = TIMER0_DATA;
     
     // Version
@@ -382,7 +395,15 @@ void SaveState(void)
     memset(spare_bytes, 0x00, sizeof(spare_bytes));
     fwrite(spare_bytes,       sizeof(spare_bytes),                         1, fp);
     
-    fclose(fp);
+    const bool writeFailed = ferror(fp) != 0;
+    const int closeResult = fclose(fp);
+    if (writeFailed || closeResult != 0)
+    {
+        fprintf(stderr, "Save state write failed: %s\n", saveStatePath);
+        showSaveStateError("SAVE WRITE ERROR");
+        TIMER0_DATA = savedTimerData;
+        return;
+    }
 
     WAITVBL;WAITVBL;WAITVBL;WAITVBL;WAITVBL;WAITVBL;
 
@@ -394,9 +415,9 @@ void SaveState(void)
 
 void LoadState(void)
 {
-    MakeSaveName();
+    if (!MakeSaveName(false)) return;
 
-    FILE *fp = fopen(szName2, "rb");
+    FILE *fp = fopen(saveStatePath, "rb");
     
     if (fp)
     {
@@ -668,11 +689,15 @@ void LoadState(void)
                 }
             }
 
+            if (gAtariVox)
+                gAtariVox->resetSpeech((myOutA | ~myDDRA) & 0x01);
+
             bInitialDiffSet = true;
             TIMER0_DATA = savedTimerData;
         }
         else
         {
+            fclose(fp);
             dsPrintValue(9,0,0, (char*)"BAD SAVE FILE");
             WAITVBL;WAITVBL;WAITVBL;WAITVBL;WAITVBL;WAITVBL;
             WAITVBL;WAITVBL;WAITVBL;WAITVBL;WAITVBL;WAITVBL;
@@ -681,6 +706,12 @@ void LoadState(void)
     }
     else
     {
+        if (errno != ENOENT)
+        {
+            fprintf(stderr, "Restore state open %s: %s\n", saveStatePath, strerror(errno));
+            showSaveStateError("RESTORE OPEN ERROR");
+            return;
+        }
         dsPrintValue(10,0,0, (char*)"NO SAVE FILE");
         WAITVBL;WAITVBL;WAITVBL;WAITVBL;WAITVBL;WAITVBL;
         WAITVBL;WAITVBL;WAITVBL;WAITVBL;WAITVBL;WAITVBL;

@@ -24,6 +24,7 @@
 #include <assert.h>
 #include <string.h>
 #include "Cart.hxx"
+#include "AtariVox.hxx"
 #include "Cart2K.hxx"
 #include "Cart3E.hxx"
 #include "Cart3EPlus.hxx"
@@ -2417,8 +2418,8 @@ void SetOtherDatabaseFieldDefaults(void)
   myCartInfo.clearRAM = (myCartInfo.special == SPEC_AR) ? 1:0;  // Supercharger AR games generally want RAM CLEAR
   myCartInfo.xStretch = 0;
   myCartInfo.spare5_0 = 0;
-  myCartInfo.spare6_0 = 0;
-  myCartInfo.spare7_0 = 0;
+  myCartInfo.atariVoxGain = 0;
+  myCartInfo.atariVoxRate = 0;
   myCartInfo.spare8_0 = 0;
   myCartInfo.spare1_1 = 1;
   myCartInfo.spare2_1 = 1;

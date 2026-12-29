@@ -36,6 +36,9 @@
 
 #include "Console.hxx"
 #include "SaveKey.hxx"
+#include "AtariVox.hxx"
+#include "AtariVoxProfile.hxx"
+
 #include "TIASound.hxx"
 #include "Event.hxx"
 #include "StellaEvent.hxx"
@@ -53,6 +56,14 @@
 
 #define MAX_RESISTANCE  1030000
 #define MIN_RESISTANCE  70000
+
+#if ATARIVOX_PROFILE
+static AtariVoxProfile::Percentages avoxCpu = {0, 0, 0};
+#endif
+enum { GameLoadStackSize = 32 * 1024, GameLoadStackGuard = 256 };
+static const uInt32 GameLoadStackMarker = 0x534A5354;
+extern "C" uInt32 __dtcm_end[], __sp_usr[];
+extern "C" bool dsLoadGameWithStack(char* filename, void* stackTop);
 
 uInt16 atari_frames=0;
 
@@ -188,6 +199,7 @@ volatile uInt16 ds_vblank_count __attribute__((section(".dtcm"))) = 0;
 #define VCOUNT *((u16*)(0x4000006))
 ITCM_CODE void irqVCount(void)
 {
+    AVOX_PROFILE_SCOPE(Other);
     ds_vblank_count++; // This is our key to DS 'True Sync' at 60Hz.
 }
 
@@ -196,6 +208,7 @@ Int16 temp_shift __attribute__((section(".dtcm"))) = 0;
 uInt8 shiftTime;
 ITCM_CODE void vblankIntr()
 {
+    AVOX_PROFILE_SCOPE(Other);
     if (bScreenRefresh || temp_shift)
     {
         REG_BG3PD = ((100 / myCartInfo.yScale)  << 8) | (100 % myCartInfo.yScale);
@@ -285,6 +298,32 @@ void dsPrintCartType(char *type, int size)
         sprintf(dbgbuf, "%s %dK [%d]", type, size/1024, cartDriver);
         dsPrintValue(16-(strlen(dbgbuf)/2),0,0, (char*)dbgbuf);
     }
+}
+
+void dsSpeechProgress(void* context, unsigned completed, unsigned total)
+{
+    unsigned percent = completed * 100 / total;
+    if (completed && percent == (completed - 1) * 100 / total) return;
+    char message[32];
+    const char* label = context ? static_cast<const char*>(context) : "Preparing speech...";
+    snprintf(message, sizeof message, "%s %3u%%", label, percent);
+    dsPrintValue(0,0,0, message);
+    if (completed == total)
+        dsPrintValue(0,0,0, (char*)"                               ");
+}
+
+void dsSpeechStorageError()
+{
+    dsPrintValue(0,0,0, (char*)"CACHE STORAGE ERROR");
+    for (unsigned i = 0; i < 60; ++i) { WAITVBL; }
+    dsPrintValue(0,0,0, (char*)"                               ");
+}
+
+void dsSpeechCacheTimeout()
+{
+    dsPrintValue(0,0,0, (char*)"CACHE TIMEOUT - USING FULL");
+    for (unsigned i = 0; i < 60; ++i) { WAITVBL; }
+    dsPrintValue(0,0,0, (char*)"                                ");
 }
 
 void dsShowScreenEmu(void)
@@ -505,10 +544,100 @@ void dsFreeEmu(void)
     delete theConsole;
 }
 
-bool dsLoadGame(char *filename)
+static bool dsReadSoundState(EmuSoundState& state)
+{
+    static u16 sequence = 0;
+    sequence = (sequence + 1) & 0x3FFF;
+    if (!fifoSendValue32(FIFO_USER_01,
+        EMU_SOUND_QUERY_TAG | ((u32)sequence << 16) | EMUARM7_QUERY_SND))
+    {
+        fprintf(stderr, "Audio: unable to request ARM7 sound state\n");
+        return false;
+    }
+    for (unsigned frame = 0; frame < 60; ++frame)
+    {
+        if (fifoCheckDatamsg(FIFO_USER_01))
+        {
+            const int length = fifoCheckDatamsgLength(FIFO_USER_01);
+            const int received = fifoGetDatamsg(FIFO_USER_01, sizeof state, (u8*)&state);
+            if (length == sizeof state && received == sizeof state)
+            {
+                if (state.request == sequence) return true;
+                fprintf(stderr, "Audio: discarded stale ARM7 sound-state response\n");
+                continue;
+            }
+            fprintf(stderr, "Audio: invalid ARM7 sound-state response (%d bytes)\n", length);
+            return false;
+        }
+        swiWaitForVBlank();
+    }
+    fprintf(stderr, "Audio: ARM7 sound-state request timed out\n");
+    return false;
+}
+
+static void dsStartGameSound(const EmuSoundState* before)
+{
+    EmuSoundState after, restored;
+    const bool haveAfter = dsReadSoundState(after);
+    const u32 alias = isDSiMode() ? 0xA000000 : 0x00400000;
+    const bool pointersChanged =
+        aptr != (uint16*)((u32)&sound_buffer[0] + alias) ||
+        bptr != (uint16*)((u32)&sound_buffer[2] + alias);
+    const bool messageErrors = before && haveAfter && before->errors != after.errors;
+
+    // Blocking storage I/O must not leave the boot-time audio setup as a dependency.
+    soundEnable();
+    const bool configured = dsInstallSoundEmuFIFO();
+    bool verified = false;
+    if (configured)
+    {
+        for (unsigned attempt = 0; attempt < 3; ++attempt)
+        {
+            if (!dsReadSoundState(restored)) break;
+            if (emuSoundStateReady(&restored, (u32)sound_buffer) &&
+                (!haveAfter || restored.configuration == after.configuration + 1))
+            {
+                verified = true;
+                break;
+            }
+            swiWaitForVBlank();
+        }
+    }
+    if (!verified)
+    {
+        fprintf(stderr, "Audio: ARM7 playback setup could not be verified\n");
+        dsPrintValue(0,0,0, (char*)"AUDIO INIT FAILED");
+        for (unsigned frame = 0; frame < 60; ++frame) swiWaitForVBlank();
+    }
+    else if (pointersChanged || messageErrors)
+    {
+        fprintf(stderr, "Audio state changed during loading: pointers=%u bad_messages=%u\n",
+                pointersChanged, messageErrors);
+        dsPrintValue(0,0,0, (char*)(pointersChanged ? "AUDIO POINTER ERROR" :
+            "AUDIO FIFO MESSAGE ERROR"));
+        for (unsigned frame = 0; frame < 60; ++frame) swiWaitForVBlank();
+    }
+    else if (!haveAfter || !before)
+    {
+        dsPrintValue(0,0,0, (char*)"AUDIO STATE READ FAILED");
+        for (unsigned frame = 0; frame < 60; ++frame) swiWaitForVBlank();
+    }
+    dsPrintValue(0,0,0, (char*)"                               ");
+}
+
+static bool dsLoadGameImpl(char *filename)
 {
   unsigned int buffer_size=0;
-  for (u16 i=0; i<(u16)strlen(filename)+1; i++)
+  const size_t filenameLength = strlen(filename);
+  if (filenameLength > MAX_FILE_NAME_LEN)
+  {
+      fprintf(stderr, "ROM path exceeds %d characters\n", MAX_FILE_NAME_LEN);
+      dsPrintValue(3,0,0, (char*)"ROM PATH TOO LONG");
+      for (int i = 0; i < 12; ++i) { WAITVBL; }
+      dsPrintValue(3,0,0, (char*)"                 ");
+      return false;
+  }
+  for (size_t i=0; i<=filenameLength; i++)
   {
       my_filename[i] = tolower(filename[i]);
   }
@@ -541,11 +670,15 @@ bool dsLoadGame(char *filename)
         fread(cart_buffer, buffer_size, 1, romfile);
         fclose(romfile);
 
+        EmuSoundState soundBefore;
+        const bool haveSoundBefore = dsReadSoundState(soundBefore);
+
         // Init the emulation
-        theConsole = new Console((const uInt8*) cart_buffer, buffer_size, "noname");
+        theConsole = new Console((const uInt8*) cart_buffer, buffer_size, filename);
         dsInitPalette();
 
         memset(sound_buffer, 0x00, SOUND_SIZE);
+        dsStartGameSound(haveSoundBefore ? &soundBefore : NULL);
 
         TIMER2_DATA = TIMER_FREQ((myCartInfo.soundQuality == SOUND_WAVE) ? (mySoundFreq+75) : mySoundFreq); // For Wave Direct we run a little faster so as always to keep sampling ahead of TIA output
         TIMER2_CR = TIMER_DIV_1 | TIMER_IRQ_REQ | TIMER_ENABLE;
@@ -595,6 +728,67 @@ bool dsLoadGame(char *filename)
     else return false;
   }
   return false;
+}
+
+extern "C" bool dsLoadGameOnMainStack(char* filename, uintptr_t oldStack)
+{
+    const uintptr_t start = reinterpret_cast<uintptr_t>(__dtcm_end);
+    if (oldStack < start || oldStack > reinterpret_cast<uintptr_t>(__sp_usr) ||
+        (oldStack & 7))
+    {
+        fprintf(stderr, "Game load: invalid original stack boundary\n");
+        dsPrintValue(0,0,0, (char*)"INVALID LOAD STACK");
+        for (unsigned frame = 0; frame < 60; ++frame) swiWaitForVBlank();
+        return false;
+    }
+    volatile uInt32* const guard = __dtcm_end;
+    const unsigned words = (oldStack - start) / sizeof *guard;
+    // The suspended DTCM stack is unused while loading, including by IRQ callbacks.
+    for (unsigned i = 0; i < words; ++i) guard[i] = GameLoadStackMarker;
+    const bool loaded = dsLoadGameImpl(filename);
+    bool intact = true;
+    for (unsigned i = 0; i < words; ++i)
+        if (guard[i] != GameLoadStackMarker) { intact = false; break; }
+    if (!intact)
+    {
+        TIMER2_CR = 0;
+        irqDisable(IRQ_TIMER2);
+        fprintf(stderr, "Game load: suspended DTCM stack guard was overwritten\n");
+        dsPrintValue(0,0,0, (char*)"DTCM STACK GUARD ERROR");
+        for (unsigned frame = 0; frame < 60; ++frame) swiWaitForVBlank();
+        return false;
+    }
+    return loaded;
+}
+
+__attribute__((noinline)) bool dsLoadGame(char* filename)
+{
+    uInt32* const stack = static_cast<uInt32*>(malloc(GameLoadStackSize));
+    if (!stack)
+    {
+        fprintf(stderr, "Game load: unable to allocate main-RAM loading stack\n");
+        dsPrintValue(0,0,0, (char*)"NO GAME LOAD STACK MEMORY");
+        for (unsigned frame = 0; frame < 60; ++frame) swiWaitForVBlank();
+        return false;
+    }
+    const unsigned words = GameLoadStackSize / sizeof *stack;
+    const unsigned guardWords = GameLoadStackGuard / sizeof *stack;
+    for (unsigned i = 0; i < guardWords; ++i) stack[i] = GameLoadStackMarker;
+    const bool loaded = dsLoadGameWithStack(filename, stack + words);
+    bool intact = true;
+    for (unsigned i = 0; i < guardWords; ++i)
+        if (stack[i] != GameLoadStackMarker) { intact = false; break; }
+    free(stack);
+    if (!intact)
+    {
+        TIMER2_CR = 0;
+        irqDisable(IRQ_TIMER2);
+        fprintf(stderr, "Game load: main-RAM stack guard was overwritten\n");
+        dsPrintValue(0,0,0, (char*)"GAME LOAD STACK OVERFLOW");
+        for (unsigned frame = 0; frame < 60; ++frame) swiWaitForVBlank();
+        return false;
+    }
+    return loaded;
 }
 
 unsigned int dsReadPad(void)
@@ -1144,6 +1338,23 @@ ITCM_CODE void dsPrintValue(int x, int y, unsigned int isSelect, char *pchStr)
   }
 }
 
+#if ATARIVOX_PROFILE
+static void dsPrintROMBytes(int row, const char* label, const uInt8* bytes, unsigned length)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    char line[33];
+    memset(line, ' ', 32);
+    line[32] = 0;
+    memcpy(line, label, strlen(label));
+    for (unsigned i = 0; i < length && i < 8; ++i)
+    {
+        line[5 + i * 3] = hex[bytes[i] >> 4];
+        line[6 + i * 3] = hex[bytes[i] & 15];
+    }
+    dsPrintValue(0,row,0,line);
+}
+#endif
+
 __attribute__((noinline)) void dsPrintFPS(void)
 {
   char fpsbuf[4];
@@ -1164,11 +1375,37 @@ __attribute__((noinline)) void dsPrintFPS(void)
   {
     *ptrScreen++ = *(ptrMap+(*pTrTxt++)-' ');
   }
+#if ATARIVOX_PROFILE
+  if (gAtariVox)
+  {
+    const AtariVox::AudioStats stats = gAtariVox->audioStats();
+    char audio[29];
+    snprintf(audio, sizeof(audio), "E%3u%% S%3u%% P%3u%% U%03u",
+        avoxCpu.emulation, avoxCpu.speech, avoxCpu.plumbing,
+        stats.underruns < 1000 ? stats.underruns : 999);
+    dsPrintValue(4,0,0,audio);
+    if (gAtariVox->hasROMSpeech())
+    {
+      const AtariVox::ROMStats rom = gAtariVox->takeROMStats();
+      const uint64_t total = static_cast<uint64_t>(rom.synthesis.cached) + rom.synthesis.full;
+      char line[33];
+      snprintf(line, sizeof(line), "B%u C%3u%% F%3u%% N%3u%% M%03u",
+          rom.synthesis.attached ? 1 : 0,
+          total ? static_cast<unsigned>(rom.synthesis.cached * 100ULL / total) : 0,
+          total ? static_cast<unsigned>(rom.synthesis.full * 100ULL / total) : 0,
+          total ? static_cast<unsigned>(rom.synthesis.no_prefix * 100ULL / total) : 0,
+          rom.synthesis.misses < 1000 ? rom.synthesis.misses : 999);
+      dsPrintValue(0,1,0,line);
+      dsPrintROMBytes(2, "IN", rom.recent, rom.recentLength);
+      dsPrintROMBytes(3, "MISS", rom.synthesis.prefix, rom.synthesis.prefix_length);
+    }
+  }
+#endif
 }
 
 
 //---------------------------------------------------------------------------------
-void dsInstallSoundEmuFIFO(void)
+bool dsInstallSoundEmuFIFO(void)
 {
     if (isDSiMode())
     {
@@ -1183,15 +1420,18 @@ void dsInstallSoundEmuFIFO(void)
 
     FifoMessage msg;
     msg.SoundPlay.data = &sound_buffer;
-    msg.SoundPlay.freq = 44100;
+    msg.SoundPlay.freq = EMU_SOUND_FREQUENCY;
     msg.SoundPlay.volume = 127;
     msg.SoundPlay.pan = 64;
     msg.SoundPlay.loop = 1;
-    msg.SoundPlay.format = ((1)<<4) | SoundFormat_16Bit;
+    msg.SoundPlay.format = (EMU_SOUND_CHANNEL << 4) | SoundFormat_16Bit;
     msg.SoundPlay.loopPoint = 0;
     msg.SoundPlay.dataSize = 4 >> 2;
     msg.type = EMUARM7_PLAY_SND;
-    fifoSendDatamsg(FIFO_USER_01, sizeof(msg), (u8*)&msg);
+    const bool sent = fifoSendDatamsg(FIFO_USER_01, sizeof(msg), (u8*)&msg);
+    if (!sent)
+        fprintf(stderr, "Audio: unable to configure ARM7 playback\n");
+    return sent;
 }
 
 __attribute__((noinline)) void ProcessAtariKeypad(void)
@@ -1411,6 +1651,7 @@ ITCM_CODE void dsMainLoop(void)
             switch (myCartInfo.controllerType)
             {
                 case CTR_LJOY:
+                case CTR_ATARIVOX:
                 case CTR_RJOY:
                     button_fire  = false;
                     button_up    = false;
@@ -1468,7 +1709,7 @@ ITCM_CODE void dsMainLoop(void)
                     if (keys_pressed & (KEY_LEFT))                    button_left  = true;
                     else if (keys_pressed & (KEY_RIGHT))              button_right = true;
 
-                    if (myCartInfo.controllerType == CTR_LJOY)
+                    if (myCartInfo.controllerType != CTR_RJOY)
                     {
                         myStellaEvent.set(Event::JoystickZeroFire,  button_fire);
                         myStellaEvent.set(Event::JoystickZeroUp,    button_up);
@@ -1857,6 +2098,9 @@ ITCM_CODE void dsMainLoop(void)
             TIMER1_DATA = 0;
             TIMER1_CR=TIMER_ENABLE | TIMER_DIV_1024;
 
+#if ATARIVOX_PROFILE
+            avoxCpu = AtariVoxProfile::snapshot();
+#endif
             if (fpsDisplay)
             {
                 dsPrintFPS();
@@ -1929,7 +2173,7 @@ ITCM_CODE void dsMainLoop(void)
                     fpsDisplay = 1-fpsDisplay;
                     if (!fpsDisplay)
                     {
-                        dsPrintValue(0,0,0, (char *)"          ");
+                        dsPrintValue(0,0,0, gAtariVox ? (char *)"                            " : (char *)"          ");
                     }
                     else gAtariFrames=0;
                     ShowStatusLine();

@@ -25,6 +25,7 @@ Generally the internal database uses the NTSC No-Intro or ROMHUNTER roms (these 
 * Virtually all popular bankswitching is supported up to 512K of ROM and 32K of RAM (similar to the Harmony Encore specifications).
 * Wide range of controllers including joystick, paddles, driving controller, booster grip, keypad, Genesis 2-button and more.
 * Savekey Support with backing 32K EEPROM.
+* AtariVox+Savekey Support for speech in compatible games.
 * DPC+ Arm-Assisted games supported! (DSi or above needed for full speed).
 * CDF/CDFJ/CDFJ+ Arm-Assisted games supported! (DSi or above needed for full speed).
 * FA2 and Cherity supported with backing EEPROM support.
@@ -97,7 +98,7 @@ loaded.
 Here is a description of the configuration items you can adjust. Be sure to 
 press the START button to save out your configuration after making changes:
 
-* Controller:      Most games use the Left-Joystick (with a Savekey in the right port) but you can change this.
+* Controller:      Most games use `LEFTJOY+SAVEKEY` but you can change this. Choose `LEFTJOY+ATARIVOX` for a left joystick with AtariVox speech and SaveKey EEPROM on the right port. Save the setting and reload the game after changing controller type.
 * Bankswitch:      The system tries to auto-detect the correct bankswitching scheme but you can override that here if needed.
 * Frame Blend:     Normal is fastest. Flicker free combines even/odd frames and it's pretty fast (10% hit to emulation speed which is no problem on most games) and effective at eliminating flicker. Background/Black mode is the slowest and will help with games that show background/black on one frame and sprites on the other (a simple blending will cause the sprites to disappear - Missile Command is one such game).
 * TV Type:         NTSC vs PAL. Reload your game after saving this setting.
@@ -113,9 +114,43 @@ press the START button to save out your configuration after making changes:
 * ARM THUMB:       SAFE and Optimized are roughly the same - Optimized is preferred as is slightly faster and recommended for ARM-assisted games. Optimized-No-Collisions is generally fine for most of the new CDF/CDFJ/CDFJ+ games that don't need TIA hardware collision detection. One final experimental setting is to enable some level of frameskip for the really hard-hitting newest ARM games (e.g. Elevator Agent).
 * BUS Mode:        For the DSi and above, this will default to 'Accurate' and for the older DS hardware (or running in DS compatibility mode on an R4 cart) it will be set to 'Optimized' to gain speed. If you encounter a glitch with a game, try setting this to 'Accurate'.
 * RAM Clear:       Normally set to 'Random' but you can force the Atari VCS RAM to all zeros. A few games might care - but most won't.
+* AtariVox Gain:   `AVOX GAIN` on page 2 adjusts speech independently of TIA audio: 0.5x, 1x, 1.5x, 2x (default), 3x, or 4x. Changes apply when closing the menu, without reloading. Press START to save the gain for this game. Higher gains can clip.
+* AtariVox SR:     `AVOX SR` on page 2 selects SpeakJetfp's PCM rendering rate: 11.025, 16, 22.05 (default), 44.1, or 48 kHz. Save the setting and reload the game to apply it. Lower rates reduce output filtering and resampling work, not the chip's internal synthesis clock or speech speed.
 
-These options are spread across two (2) pages ... use the L/R shoulder buttons to switch pages. This gets you access to some global settings for sound quality and default color palette (after saving, new games loaded will use the global settings by default and you can tweak individual games as desired).
+AtariVox Speech Notes:
+-----------------------
+Speech caching is applied automatically to some games when AtariVox is enabled. 
+Certain recognized ROMs load or build a speech cache for performance, while all 
+other ROMs use real-time synthesis. Recognition follows speech-driver and data patterns, 
+not filenames or checksums, so not every ROM variant is necessarily supported. 
+Current drivers cover Gorf Arcade, Wizard of Wor Arcade, rubyQ, Stratovox, Frantic and StratOGems Deluxe.
 
+Caches are stored as `/data/atarivox/<rom_file_name>.avcache`, including the ROM
+extension. Their contents are bound to the ROM image, so different images with
+the same filename cannot reuse the wrong cache. Missing or invalid caches are
+rebuilt for supported games. Cache generation stops after approximately 90 seconds and falls back to
+real-time synthesis. Wizard of Wor Arcade takes a particularly long time to build the 
+cache (more than 1 minutes) but should complete, while most other games generate their cache
+within a few seconds.  After the cache is built for the first time it will be quickly loaded
+from file on subsequent runs, so cache generation is usually a one-time event.  Users
+can force a cache rebuild simply by deleting or renaming the underlying cache file. 
+Atarivox output sample rate and gain setting changes do not require rebuilding a cache. 
+AtariVox games without caching support start immediately with real-time speech synthesis. 
+
+
+Speech caching consumes additional memory. Wizard of Wor Arcade generates the largest
+cache, requiring about 4.5 MiB for its bank; most supported caches are roughly 1MB. However,
+DSi mode is likely required for cached speech and possibly AtariVox in general.  Cached speech can 
+differ very slightly in timing and transitions from real-time synthesis, but the general
+quality is quite good. Unexpected speech commands also dynamically fall back to real-time synthesis.
+
+Saved game states remain available with AtariVox. Restoring a state
+resets speech and discards any phrase in progress rather than restoring the
+speech chip's state. SaveKey EEPROM contents are not rolled back; the existing
+restriction on saving/restoring while the EEPROM is busy still applies.
+
+See [ATARIVOX.md](ATARIVOX.md) for driver recognition, cache format, and
+developer profiling details.
 
 Screen Settings:
 -----------------------
@@ -193,8 +228,13 @@ In the /data directory of your SD card you will see some files auto-created by S
 * StellaDS.DAT - this contains the per-game settings (basically when you press START on the Configuration screen and it saves out your settings for the current game). The easiest way to set all your games back to default settings is to remove this file.
 * StellaDS.HI - this is the high-score file on a per-game basis. Up to 10 scores are saved per game by pressing the little Golden Chalice icon on the main screen.
 * StellaDS.EE - this is the SaveKey 32K EEPROM file for games that utilize a SaveKey. If you remove it, a new clean blank copy will be created.
+* `atarivox/<rom_file_name>.avcache` - generated speech banks. Deleting a bank forces a rebuild the next time a supported ROM is launched with AtariVox.
 * StellaDS.FAV - this is the 4K favorites file where up to 1024 favorites (like/love - using the SELECT key on the file menu) are stored.
-* Various .SAV files - these are the Save State / Restore files (one per game with the same base name as the game ROM).
+Save states are stored separately in a `sav` subfolder beside the game ROM,
+not in `/data`: for example, `/roms/a2600/sav/game.sav`. This applies both when
+browsing inside StellaDS and when launching a ROM directly through TWiLight
+Menu++ file associations. One state is stored per ROM basename. Directory,
+open and write failures display an error rather than silently failing.
  
 Champ Games Support :
 -----------------------
@@ -253,9 +293,15 @@ Thanks and Credits :
 * To Wintermute for devkitpro and libnds (http://www.devkitpro.org)
 * To Alekmaul and The Chuckster for porting Stella to the DS.
 * To John Champeau for his support in helping me optimize the emualtor for his advanced arm-assisted games.
+* To Andrew Davie for the MIT-licensed SpeakJet emulation used for AtariVox speech.
+* To Brad Davis for the fixed-point SpeakJet adaptation and AtariVox implementation with AI assistance.
 
 Version History:
 -----------------------
+8.6\* : XX-Dec-2026(\*) by wavemotion-dave
+  * AtariVox real-time speech synthesis for compatible games, with performance-enhancing speech caching for certain titles.
+  * Fixed Save/Restore state file path bug when launching .a26 roms from TwilightMenu++
+    
 8.5 : 10-Dec-2026 by wavemotion-dave
   * Improved Meltdown graphics rendering so the two right-most columns are more round.
   * Improved TIA memory fills (ARM9 pipeline optimization) for another frame of improved performance.

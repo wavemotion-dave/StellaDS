@@ -1,16 +1,19 @@
 #include <nds/arm7/audio.h>
 #include <nds/fifocommon.h>
 #include <nds/fifomessages.h>
+#include "../../arm9/source/EmuSound.h"
 
-typedef enum {
-  EMUARM7_INIT_SND = 0x123C,
-  EMUARM7_STOP_SND = 0x123D,
-  EMUARM7_PLAY_SND = 0x123E,
-} FifoMesType;
+static EmuSoundState lastConfiguration;
 
 //---------------------------------------------------------------------------------
 void soundEmuDataHandler(int bytes, void *user_data) 
 {
+  if (bytes != sizeof(FifoMessage))
+  {
+    fifoGetDatamsg(FIFO_USER_01, 0, 0);
+    ++lastConfiguration.errors;
+    return;
+  }
 	int channel = -1;
 
 	FifoMessage msg;
@@ -25,6 +28,14 @@ void soundEmuDataHandler(int bytes, void *user_data)
       SCHANNEL_LENGTH(channel) = msg.SoundPlay.dataSize;
       SCHANNEL_TIMER(channel) = SOUND_FREQ(msg.SoundPlay.freq);
       SCHANNEL_CR(channel) = SCHANNEL_ENABLE | SOUND_VOL(msg.SoundPlay.volume) | SOUND_PAN(msg.SoundPlay.pan) | ((msg.SoundPlay.format & 0xF) << 29) | (msg.SoundPlay.loop ? SOUND_REPEAT : SOUND_ONE_SHOT);
+      if (channel == EMU_SOUND_CHANNEL)
+      {
+        lastConfiguration.source = (u32)msg.SoundPlay.data;
+        lastConfiguration.timer = (u16)SOUND_FREQ(msg.SoundPlay.freq);
+        lastConfiguration.repeat = msg.SoundPlay.loopPoint;
+        lastConfiguration.length = msg.SoundPlay.dataSize;
+        ++lastConfiguration.configuration;
+      }
       break;
    
     case EMUARM7_INIT_SND:
@@ -32,11 +43,26 @@ void soundEmuDataHandler(int bytes, void *user_data)
 
     case EMUARM7_STOP_SND:
       break;
+    default:
+      ++lastConfiguration.errors;
+      break;
   }
 }
 
 //---------------------------------------------------------------------------------
 void soundEmuCommandHandler(u32 command, void* userdata) {
+  if ((command & 0xC000FFFFu) == (EMU_SOUND_QUERY_TAG | EMUARM7_QUERY_SND))
+  {
+    const int channel = EMU_SOUND_CHANNEL;
+    // The source/timer/length registers are write-only; report their last setup.
+    EmuSoundState state = lastConfiguration;
+    state.control = SCHANNEL_CR(channel);
+    state.master = REG_SOUNDCNT;
+    state.request = (command >> 16) & 0x3FFF;
+    if (!fifoSendDatamsg(FIFO_USER_01, sizeof state, (u8*)&state))
+      ++lastConfiguration.errors;
+    return;
+  }
 	int cmd = (command ) & 0x00F00000;
 	int data = command & 0xFFFF;
 	int channel = (command >> 16) & 0xF;
@@ -56,6 +82,8 @@ void soundEmuCommandHandler(u32 command, void* userdata) {
 
 	case SOUND_SET_FREQ:
 		SCHANNEL_TIMER(channel) = SOUND_FREQ(data);
+		if (channel == EMU_SOUND_CHANNEL)
+			lastConfiguration.timer = (u16)SOUND_FREQ(data);
 		break;
 
 	case SOUND_SET_WAVEDUTY:

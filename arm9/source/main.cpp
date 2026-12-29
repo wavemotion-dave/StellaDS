@@ -35,6 +35,9 @@ int main(int argc, char **argv)
 		return -1;
 	}
 
+  // The boot console's VRAM is reused by the UI; keep stderr off its stale tilemap.
+  consoleDebugInit(DebugDevice_NOCASH);
+
   // Load the configuration database (or create it)
   LoadConfig();    
   

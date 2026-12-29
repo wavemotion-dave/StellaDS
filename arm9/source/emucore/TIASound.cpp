@@ -38,6 +38,8 @@
 #include "Cart.hxx"
 #include "System.hxx"
 #include "TIASound.hxx"
+#include "AtariVox.hxx"
+#include "AtariVoxProfile.hxx"
 
 /* CONSTANT DEFINITIONS */
 
@@ -308,6 +310,7 @@ ITCM_CODE void Update_tia_sound_1 (void)
 /*****************************************************************************/
 ITCM_CODE void Tia_process(void)
 {
+    AVOX_PROFILE_SCOPE(Emulation);
     bProcessingSample = true;
     /* loop until the buffer is filled */
     while (1)
@@ -430,7 +433,9 @@ ITCM_CODE void Tia_process(void)
         }
         else
         {
-            *aptr = *bptr = *((uInt16 *)0x068A0000 + (Outvol[0] + Outvol[1])); //sampleExtender[(uInt16)Outvol[0] + (uInt16)Outvol[1]];
+            int sample = *((uInt16 *)0x068A0000 + (Outvol[0] + Outvol[1]));
+            if (gAtariVox) sample = gAtariVox->mix(sample);
+            *aptr = *bptr = static_cast<uInt16>(sample);
         }
         
       bProcessingSample = false;
@@ -440,8 +445,9 @@ ITCM_CODE void Tia_process(void)
 }
 
 // Called via TIMER2 interrupt... 
-ITCM_CODE void Tia_process_wave (void)
+void Tia_process_wave (void)
 {
+    AVOX_PROFILE_SCOPE(Emulation);
     wave_direct_samples++;
     // -----------------------------------------
     //If we have no samples, generate one...
@@ -450,6 +456,8 @@ ITCM_CODE void Tia_process_wave (void)
     {
         if (!bProcessingSample) Tia_process(); else return;
     }
-    *aptr = *bptr = ((uInt16*)0x068A1000)[tia_out_idx++];
+    int sample = ((uInt16*)0x068A1000)[tia_out_idx++];
+    if (gAtariVox) sample = gAtariVox->mix(sample);
+    *aptr = *bptr = static_cast<uInt16>(sample);
     tia_out_idx &= (SOUND_SIZE-1);
 }

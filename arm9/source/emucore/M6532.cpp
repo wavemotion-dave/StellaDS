@@ -106,6 +106,8 @@ void M6532::systemCyclesReset()
   // System cycles are being reset to zero so we need to adjust
   // the cycle count we remembered when the timer was last set
   myCyclesWhenTimerSet -= gSystemCycles;
+  myConsole->controller(Controller::Left).systemCyclesReset();
+  myConsole->controller(Controller::Right).systemCyclesReset();
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

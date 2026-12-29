@@ -16,10 +16,12 @@
 #include <fat.h>
 #include <dirent.h>
 #include <unistd.h>
+#include <cassert>
 #include "StellaDS.h"
 #include "printf.h"
 #include "Console.hxx"
 #include "Cart.hxx"
+#include "AtariVox.hxx"
 #include "config.h"
 #include "bgBottom.h"
 #include "bgInstructions.h"
@@ -191,13 +193,33 @@ struct options_t
     const char  *option[40];
     uInt8 *option_val;
     uInt8 option_max;
+    const uInt8 *option_order;
 };
+
+static const uInt8 AtariVoxRateOrder[] =
+{
+    AtariVox::Rate11025, AtariVox::Rate16000, AtariVox::Rate22050,
+    AtariVox::Rate44100, AtariVox::Rate48000
+};
+
+static void cycleOption(const options_t& option, bool forward)
+{
+    uInt8 index = *option.option_val;
+    if (option.option_order)
+    {
+        for (index = 0; index < option.option_max; ++index)
+            if (option.option_order[index] == *option.option_val) break;
+    }
+    assert(index < option.option_max);
+    index = (index + (forward ? 1 : option.option_max - 1)) % option.option_max;
+    *option.option_val = option.option_order ? option.option_order[index] : index;
+}
 
 const struct options_t Game_Option_Table[2][20] =
 {
     {
         {"CONTROLLER",  0, {"LEFTJOY+SAVEKEY", "RIGHT JOYSTICK", "LEFT PADDLE 0", "LEFT PADDLE 1", "RIGHT PADDLE 2", "RIGHT PADDLE 3", "DRIVING", "LEFT KEYBOARD", "BOTH KEYBOARDS", 
-                            "BOOSTER", "GENESIS+SAVEKEY", "QUAD+SAVE", "LOST ARK", "STAR RAIDERS", "STARGATE", "SOLARIS", "MC ARCADE", "BUMP BASH", "TWIN STICK"},                        &myCartInfo.controllerType,      19},
+                            "BOOSTER", "GENESIS+SAVEKEY", "QUAD+SAVE", "LOST ARK", "STAR RAIDERS", "STARGATE", "SOLARIS", "MC ARCADE", "BUMP BASH", "TWIN STICK", "LEFTJOY+ATARIVOX"},     &myCartInfo.controllerType,      20},
         {"BANKSWITCH",  0, {"2K","4K","F4","F4SC","F6","F6SC","F8","F8SC","AR","DPC","DPC+","3E","3F","E0","E7","FASC","FE","CDFJ/CDFJ+","F0/MB","CV","UA","WD","EF","EFSC","BF",
                             "BFSC","DF","DFSC","SB","FA2","TVBOY", "UASW", "0840", "X07", "CTY", "3E+", "WF8", "JANE", "03E0", "0FA0"},                                                   &myCartInfo.banking,             40},
         {"FRAME BLEND", 0, {"NORMAL", "FLICKER FREE", "FF BACKGROUND", "FF BLACK ONLY"},                                                                                                  &myCartInfo.frame_mode,          4},
@@ -224,6 +246,8 @@ const struct options_t Game_Option_Table[2][20] =
         {"ARM THUMB",  0, {"OPTIMIZED", "OPT-NO-COLL", "MAX-FRAMESKIP"},                                                                                                                  &myCartInfo.thumbOptimize,       3},
         {"BUS MODE",   0, {"OPTIMIZED", "ACCURATE"},                                                                                                                                      &myCartInfo.bus_driver,          2},
         {"6532 RAM",   0, {"RANDOM", "CLEAR (ZEROS)"},                                                                                                                                    &myCartInfo.clearRAM,            2},
+        {"AVOX GAIN",  0, {"2X (DEFAULT)", "3X", "4X", "0.5X", "1X", "1.5X"},                                                                                                             &myCartInfo.atariVoxGain,        AtariVox::GainCount},
+        {"AVOX SR",    0, {"22.05 KHZ", "44.1 KHZ", "48 KHZ", "16 KHZ", "11.025 KHZ"},                                                                                                     &myCartInfo.atariVoxRate,        AtariVox::RateCount, AtariVoxRateOrder},
         
         {"GLOB PALET", 0, {"DS OPTIMIZED", "STELLA", "Z26"},                                                                                                                              &myGlobalCartInfo.palette,       3},
         {"GLOB SOUND", 0, {"OFF (MUTE)", "10 kHZ", "15 kHZ", "20 kHZ", "30 kHZ", "WAVE DIRECT"},                                                                                          &myGlobalCartInfo.sound,         6},
@@ -236,15 +260,15 @@ void display_line(uInt8 idx, uInt8 highlight)
     static char strBuf[35];
     if (Game_Option_Table[OptionPage][idx].isNumeric == 1)  // Unsigned 8 bit
     {
-        sprintf(strBuf, " %-11s : %-15d", Game_Option_Table[OptionPage][idx].label, *(Game_Option_Table[OptionPage][idx].option_val));
+        sprintf(strBuf, " %-11s : %-16d", Game_Option_Table[OptionPage][idx].label, *(Game_Option_Table[OptionPage][idx].option_val));
     }
     else if (Game_Option_Table[OptionPage][idx].isNumeric == 2) // Signed 8 bit
     {
-        sprintf(strBuf, " %-11s : %-15d", Game_Option_Table[OptionPage][idx].label, *((Int8*)Game_Option_Table[OptionPage][idx].option_val));
+        sprintf(strBuf, " %-11s : %-16d", Game_Option_Table[OptionPage][idx].label, *((Int8*)Game_Option_Table[OptionPage][idx].option_val));
     }
     else    // Array of strings
     {
-        sprintf(strBuf, " %-11s : %-15s", Game_Option_Table[OptionPage][idx].label, Game_Option_Table[OptionPage][idx].option[*(Game_Option_Table[OptionPage][idx].option_val)]);
+        sprintf(strBuf, " %-11s : %-16s", Game_Option_Table[OptionPage][idx].label, Game_Option_Table[OptionPage][idx].option[*(Game_Option_Table[OptionPage][idx].option_val)]);
     }
     dsPrintValue(1,3+idx, highlight, strBuf);
 }
@@ -341,7 +365,7 @@ void ShowConfig(void)
                 }
                 else
                 {
-                    *(Game_Option_Table[OptionPage][optionHighlighted].option_val) = (*(Game_Option_Table[OptionPage][optionHighlighted].option_val) + 1) % Game_Option_Table[OptionPage][optionHighlighted].option_max;
+                    cycleOption(Game_Option_Table[OptionPage][optionHighlighted], true);
                 }
                 display_line(optionHighlighted, 1);
                 ApplyOptions(true);
@@ -364,10 +388,7 @@ void ShowConfig(void)
                 }
                 else
                 {
-                    if ((*(Game_Option_Table[OptionPage][optionHighlighted].option_val)) == 0)
-                        *(Game_Option_Table[OptionPage][optionHighlighted].option_val) = Game_Option_Table[OptionPage][optionHighlighted].option_max -1;
-                    else
-                        *(Game_Option_Table[OptionPage][optionHighlighted].option_val) = (*(Game_Option_Table[OptionPage][optionHighlighted].option_val) - 1) % Game_Option_Table[OptionPage][optionHighlighted].option_max;
+                    cycleOption(Game_Option_Table[OptionPage][optionHighlighted], false);
                 }
                 display_line(optionHighlighted, 1);
                 ApplyOptions(true);
@@ -390,6 +411,9 @@ void ShowConfig(void)
         }
         swiWaitForVBlank();
     }
+
+    if (gAtariVox)
+        gAtariVox->setGain(static_cast<AtariVox::Gain>(myCartInfo.atariVoxGain));
 
     // Restore original bottom graphic
     dsShowScreenMain(false);

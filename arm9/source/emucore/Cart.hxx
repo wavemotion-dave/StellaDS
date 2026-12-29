@@ -84,8 +84,8 @@ struct CartInfo
   uInt8 clearRAM;
   uInt8 xStretch;
   uInt8 spare5_0;
-  uInt8 spare6_0;
-  uInt8 spare7_0;
+  uInt8 atariVoxGain;
+  uInt8 atariVoxRate;
   uInt8 spare8_0;
   uInt8 spare1_1;
   uInt8 spare2_1;
@@ -140,6 +140,7 @@ extern uInt8  cart_buffer[MAX_CART_FILE_SIZE];
 #define CTR_MCA         16     // For missile command arcade - 3 button support
 #define CTR_BUMPBASH    17     // For bumper bash (both paddle buttons used)
 #define CTR_TWINSTICK   18     // For twin-stick games like Rail Slider
+#define CTR_ATARIVOX    19     // Left Joystick with AtariVox speech and SaveKey on the right
 
 // Various special attributes of games
 #define SPEC_NONE        0     // Nothing special to do with this game...

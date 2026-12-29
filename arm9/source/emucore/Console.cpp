@@ -37,6 +37,8 @@
 #include "Joystick.hxx"
 #include "Keyboard.hxx"
 #include "SaveKey.hxx"
+#include "AtariVox.hxx"
+#include "AtariVoxProfile.hxx"
 #include "M6502Low.hxx"
 #include "M6532.hxx"
 #include "MD5.hxx"
@@ -45,8 +47,31 @@
 #include "System.hxx"
 #include "TIA.hxx"
 #include "TIASound.hxx"
+#include <errno.h>
+#include <sys/stat.h>
+#include <string.h>
 
 extern void dsPrintCartType(char *, int);
+extern void dsSpeechProgress(void*, unsigned, unsigned);
+extern void dsSpeechCacheTimeout();
+extern void dsSpeechStorageError();
+
+static bool speechCacheDirectory(const char* path)
+{
+  if (mkdir(path, 0777) == 0) return true;
+  if (errno == EEXIST)
+  {
+    struct stat info;
+    if (stat(path, &info) == 0)
+    {
+      if (S_ISDIR(info.st_mode)) return true;
+      errno = ENOTDIR;
+    }
+  }
+  fprintf(stderr, "AtariVox: unable to prepare cache directory '%s': %s\n",
+          path, strerror(errno));
+  return false;
+}
 
 M6532 theM6532  __attribute__((section(".dtcm")));
 TIA theTIA      __attribute__((section(".dtcm")));
@@ -122,6 +147,35 @@ Console::Console(const uInt8* image, uInt32 size, const char* filename)
       myControllers[0] = new QuadTari(Controller::Left, *myEvent);
       myControllers[1] = new SaveKey(Controller::Right, *myEvent);
   }
+  else if (myCartInfo.controllerType == CTR_ATARIVOX)
+  {
+      myControllers[0] = new Joystick(Controller::Left, *myEvent);
+      std::string cachePath;
+      bool storageReady = speechCacheDirectory("/data") && speechCacheDirectory("/data/atarivox");
+      if (storageReady)
+      {
+          const char* slash = strrchr(filename, '/');
+          const char* name = slash ? slash + 1 : filename;
+          if (*name)
+              cachePath = std::string("/data/atarivox/") + name + ".avcache";
+          else
+          {
+              fprintf(stderr, "AtariVox: missing ROM filename for speech cache\n");
+              storageReady = false;
+          }
+      }
+      AtariVox* vox = new AtariVox(Controller::Right, *myEvent,
+          myCartInfo.tv_type == PAL ? 1182298 : 1193191,
+          mySoundFreq + (myCartInfo.soundQuality == SOUND_WAVE ? 75 : 0),
+          static_cast<AtariVox::Gain>(myCartInfo.atariVoxGain),
+          static_cast<AtariVox::SampleRate>(myCartInfo.atariVoxRate),
+          dsSpeechProgress, image, size,
+          cachePath.empty() ? NULL : cachePath.c_str(), md5.c_str());
+      myControllers[1] = vox;
+      if (vox->romSpeechTimedOut())
+          dsSpeechCacheTimeout();
+      if (!storageReady || vox->speechCacheStorageFailed()) dsSpeechStorageError();
+  }
   else if ((myCartInfo.controllerType == CTR_KEYBOARD0) || (myCartInfo.controllerType == CTR_KEYBOARD1))
   {
       myControllers[0] = new Keyboard(Controller::Left, *myEvent);
@@ -140,7 +194,7 @@ Console::Console(const uInt8* image, uInt32 size, const char* filename)
       else
         myControllers[1] = new Joystick(Controller::Right, *myEvent);
   }
-        
+
   mySystem->attach(m6502);
   
   // Since we no longer attach these to the mySystem, we have to install them manually
@@ -174,7 +228,9 @@ Console::~Console()
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 void Console::update()
 {
+        AVOX_PROFILE_SCOPE(Emulation);
 	theTIA.update();
+        if (gAtariVox) gAtariVox->advance();
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

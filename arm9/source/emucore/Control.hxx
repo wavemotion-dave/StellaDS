@@ -131,6 +131,8 @@ class Controller
     */
     virtual void write(DigitalPin pin, bool value) = 0;
 
+    virtual void systemCyclesReset() {}
+
   public:
     /// Constant which represents maximum resistance for analog pins
     static const Int32 maximumResistance;
