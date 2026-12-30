@@ -2111,15 +2111,25 @@ static bool rom_extract(const uint8_t *image, size_t size, sjfp_rom_bank *bank,
   unsigned entry = rom_address(p + 4);
   if (entry < 0xd000 || entry > 0xdf00) return false;
   const uint8_t *driver = p + entry - 0xd000;
+  /* Gorf builds differ in the driver's length, so find the word table lookup
+   * and the serial store by their instructions, not at fixed offsets. */
   if (driver[0] != 0xa6 || driver[2] != 0x30 || driver[6] != 0xc9 ||
       driver[7] != 255 || driver[0x0a] != 0xbd || driver[0x0f] != 0xa0 ||
-      driver[0x10] != 0xd0 || driver[0x11] != 0xe0 ||
-      driver[0x60] != 0xc9 || driver[0x61] != 106 ||
-      driver[0x68] != 0xbd || driver[0x6d] != 0xbd ||
-      driver[0x86] != 0x8d || driver[0x87] != 0x81 || driver[0x88] != 2) return false;
+      driver[0x10] != 0xd0 || driver[0x11] != 0xe0) return false;
+  unsigned lookup = 0, output = 0;
+  for (unsigned at = 0x13; at < 0xc0 && entry - 0xd000 + at + 16 <= 0x1000; ++at) {
+    const uint8_t *q = driver + at;
+    /* CMP #n / BNE / CLC / ADC zp / TAX / LDA lo,X / STA zp / LDA hi,X */
+    if (!lookup && q[0] == 0xc9 && q[2] == 0xd0 && q[4] == 0x18 && q[5] == 0x65 &&
+        q[7] == 0xaa && q[8] == 0xbd && q[11] == 0x85 && q[13] == 0xbd) lookup = at;
+    /* STA $0281 */
+    if (!output && q[0] == 0x8d && q[1] == 0x81 && q[2] == 2) output = at;
+  }
+  if (!lookup || !output) return false;
+  const unsigned variant = driver[lookup + 1];
   unsigned phrases = rom_address(driver + 0x0b);
-  unsigned low = rom_address(driver + 0x69);
-  unsigned high = rom_address(driver + 0x6e);
+  unsigned low = rom_address(driver + lookup + 9);
+  unsigned high = rom_address(driver + lookup + 14);
   if (phrases < 0xd006 || low <= phrases || high <= low || high >= entry ||
       high - low != entry - high || high - low > ROM_WORDS) return false;
   bank->count = high - low;
@@ -2149,7 +2159,7 @@ static bool rom_extract(const uint8_t *image, size_t size, sjfp_rom_bank *bank,
       if (sj_command_size(code) == 2 && ++at > word->length) return false;
     }
   }
-  if (first - phrases > 64 || driver[0x12] >= first - phrases || bank->count <= 106) return false;
+  if (first - phrases > 64 || driver[0x12] >= first - phrases || bank->count <= variant) return false;
   for (unsigned i = 0; i < first - phrases; ++i) {
     unsigned at = 0xd000 + p[phrases - 0xd000 + i] + (i >= driver[0x12] ? 256 : 0);
     for (;;) {
