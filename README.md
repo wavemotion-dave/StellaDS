@@ -115,7 +115,7 @@ press the START button to save out your configuration after making changes:
 * BUS Mode:        For the DSi and above, this will default to 'Accurate' and for the older DS hardware (or running in DS compatibility mode on an R4 cart) it will be set to 'Optimized' to gain speed. If you encounter a glitch with a game, try setting this to 'Accurate'.
 * RAM Clear:       Normally set to 'Random' but you can force the Atari VCS RAM to all zeros. A few games might care - but most won't.
 * AtariVox Gain:   `AVOX GAIN` on page 2 adjusts speech independently of TIA audio: 0.5x, 1x, 1.5x, 2x (default), 3x, or 4x. Changes apply when closing the menu, without reloading. Press START to save the gain for this game. Higher gains can clip.
-* AtariVox SR:     `AVOX SR` on page 2 selects SpeakJetfp's PCM rendering rate: 11.025, 16, 22.05 (default), 44.1, or 48 kHz. Save the setting and reload the game to apply it. Lower rates reduce output filtering and resampling work, not the chip's internal synthesis clock or speech speed.
+* AtariVox Rate:   `AVOX SR` on page 2 selects SpeakJetfp's PCM rendering rate: 11.025 or 22.05 (default) kHz. Save the setting and reload the game to apply it. Lower rates reduce output filtering and resampling work, not the chip's internal synthesis clock or speech speed.
 
 AtariVox Speech Notes:
 -----------------------
